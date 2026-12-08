@@ -1,52 +1,63 @@
-"""Local Ollama HTTP client used by AgentForge AI."""
-import json
-import urllib.request
-import urllib.error
-import socket
 
-OLLAMA_BASE_URL = "http://127.0.0.1:11434"
-MODEL_NAME = "qwen3:4b-instruct"
+import os
+import requests
+
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 
-def ollama_models():
-    request = urllib.request.Request(f"{OLLAMA_BASE_URL}/api/tags")
-    with urllib.request.urlopen(request, timeout=10) as response:
-        return json.loads(response.read().decode("utf-8")).get("models", [])
+def chat_with_ollama(prompt, system=None, num_predict=1200):
+    api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
+    if not api_key:
+        raise RuntimeError("GEMINI_API_KEY is missing in Render Environment")
 
-def chat_with_ollama(prompt: str, system: str = None, num_predict: int = 1024) -> str:
-    messages = []
-    if system:
-        messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
+    url = (
+        "https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{MODEL_NAME}:generateContent"
+    )
+
+    text = (
+        f"System instructions:\n{system}\n\nUser request:\n{prompt}"
+        if system
+        else str(prompt)
+    )
 
     payload = {
-        "model": MODEL_NAME,
-        "messages": messages,
-        "stream": False,
-        "think": False,
-        "keep_alive": "10m",
-        "options": {
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": text}]
+            }
+        ],
+        "generationConfig": {
             "temperature": 0.2,
-            "num_predict": num_predict,
-            "repeat_penalty": 1.05
+            "maxOutputTokens": num_predict
         }
     }
-    data = json.dumps(payload).encode("utf-8")
-    request = urllib.request.Request(
-        f"{OLLAMA_BASE_URL}/api/chat",
-        data=data,
-        headers={"Content-Type": "application/json"},
-        method="POST"
+
+    response = requests.post(
+        url,
+        headers={
+            "x-goog-api-key": api_key,
+            "Content-Type": "application/json"
+        },
+        json=payload,
+        timeout=120
     )
-    try:
-        with urllib.request.urlopen(request, timeout=900) as response:
-            result = json.loads(response.read().decode("utf-8"))
-        content = result.get("message", {}).get("content", "")
-        if not content.strip():
-            raise RuntimeError("Ollama returned an empty response.")
-        return content
-    except socket.timeout as exc:
-        raise RuntimeError("Ollama timed out after 15 minutes. Try a smaller project request.") from exc
-    except urllib.error.URLError as exc:
-        raise RuntimeError(f"Cannot connect to Ollama at {OLLAMA_BASE_URL}: {exc}") from exc
+
+    if not response.ok:
+        raise RuntimeError(
+            f"Gemini API error {response.status_code}: "
+            f"{response.text[:500]}"
+        )
+
+    data = response.json()
+    candidates = data.get("candidates", [])
+
+    if not candidates:
+        raise RuntimeError("Gemini returned no response")
+
+    parts = candidates[0].get("content", {}).get("parts", [])
+    answer = "".join(p.get("text", "") for p in parts)
+
+    return answer.strip()
