@@ -2,7 +2,7 @@
 import os
 import requests
 
-MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
 def ollama_models():
     return [MODEL_NAME]
