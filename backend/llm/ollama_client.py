@@ -5,13 +5,7 @@ import requests
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
 
-def chat_with_ollama(
-    prompt,
-    system=None,
-    num_predict=1200,
-    temperature=0.2,
-    **kwargs
-):
+def chat_with_ollama(prompt, system=None, num_predict=1200):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
 
     if not api_key:
@@ -22,41 +16,24 @@ def chat_with_ollama(
         f"{MODEL_NAME}:generateContent"
     )
 
-    contents = []
-
-    if isinstance(prompt, list):
-        for msg in prompt:
-            role = msg.get("role", "user")
-            content = msg.get("content", "")
-
-            if role == "system":
-                system = content
-                continue
-
-            gemini_role = "model" if role in ("assistant", "model") else "user"
-
-            contents.append({
-                "role": gemini_role,
-                "parts": [{"text": str(content)}]
-            })
-    else:
-        contents.append({
-            "role": "user",
-            "parts": [{"text": str(prompt)}]
-        })
+    text = (
+        f"System instructions:\n{system}\n\nUser request:\n{prompt}"
+        if system
+        else str(prompt)
+    )
 
     payload = {
-        "contents": contents,
+        "contents": [
+            {
+                "role": "user",
+                "parts": [{"text": text}]
+            }
+        ],
         "generationConfig": {
-            "temperature": temperature,
+            "temperature": 0.2,
             "maxOutputTokens": num_predict
         }
     }
-
-    if system:
-        payload["systemInstruction"] = {
-            "parts": [{"text": str(system)}]
-        }
 
     response = requests.post(
         url,
@@ -70,23 +47,17 @@ def chat_with_ollama(
 
     if not response.ok:
         raise RuntimeError(
-            f"Gemini API error {response.status_code}: {response.text[:500]}"
+            f"Gemini API error {response.status_code}: "
+            f"{response.text[:500]}"
         )
 
     data = response.json()
     candidates = data.get("candidates", [])
 
     if not candidates:
-        raise RuntimeError(f"Gemini returned no response: {data}")
+        raise RuntimeError("Gemini returned no response")
 
     parts = candidates[0].get("content", {}).get("parts", [])
-    answer = "".join(
-        part.get("text", "")
-        for part in parts
-        if "text" in part
-    )
-
-    if not answer.strip():
-        raise RuntimeError("Gemini returned empty response")
+    answer = "".join(p.get("text", "") for p in parts)
 
     return answer.strip()
