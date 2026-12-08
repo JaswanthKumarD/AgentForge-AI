@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Smart Task Manager</title>
+<style>
+:root{font-family:Inter,Segoe UI,Arial,sans-serif;color:#172033;background:#f3f6fc}
+*{box-sizing:border-box}body{margin:0}.hero{background:linear-gradient(120deg,#111c3b,#244b83);color:white;padding:38px 6vw}
+.hero h1{margin:0 0 8px;font-size:clamp(27px,4vw,40px)}.hero p{margin:0;color:#d7e5ff}
+main{max-width:1100px;margin:28px auto;padding:0 18px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:18px}
+.card{background:white;border:1px solid #e0e7f2;border-radius:16px;padding:20px;box-shadow:0 5px 18px #1a31500b}
+.stat strong{display:block;font-size:30px;color:#2457a6}.stat span{color:#64748b}
+.layout{display:grid;grid-template-columns: minmax(260px, .85fr) minmax(0,1.5fr);gap:18px}
+h2{font-size:20px;margin:0 0 16px}label{display:block;font-weight:600;margin:12px 0 6px}
+input,textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:10px;font:inherit}
+textarea{min-height:92px;resize:vertical}
+button{border:0;border-radius:10px;padding:10px 14px;font:inherit;font-weight:650;cursor:pointer}
+.primary{background:#2865c7;color:white;width:100%;margin-top:14px}.muted{background:#e8eef8;color:#24436e}
+.danger{background:#fee8e8;color:#a32222}.success{background:#e1f7eb;color:#137443}
+.task{border:1px solid #e5eaf2;border-radius:12px;padding:14px;margin-top:10px;display:flex;gap:12px;align-items:flex-start}
+.task.done .task-title{text-decoration:line-through;color:#8490a3}.task-content{flex:1;min-width:0}
+.task-title{font-weight:700;overflow-wrap:anywhere}.task-desc{color:#64748b;margin-top:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.actions button{font-size:13px;padding:7px 10px}
+.topline{display:flex;justify-content:space-between;gap:10px;align-items:center}
+#message{min-height:22px;color:#2457a6;margin-top:10px}.empty{color:#718096;padding:24px 4px;text-align:center}
+footer{text-align:center;color:#718096;padding:30px}
+@media(max-width:760px){.layout{grid-template-columns:1fr}.stats{gap:8px}.stat{padding:14px}.stat strong{font-size:24px}}
+</style>
+</head>
+<body>
+<header class="hero"><h1>Smart Task Manager</h1><p>Plan your work. Track progress. Get things done.</p></header>
+<main>
+<section class="stats">
+ <div class="card stat"><strong id="total">0</strong><span>Total tasks</span></div>
+ <div class="card stat"><strong id="pending">0</strong><span>Pending</span></div>
+ <div class="card stat"><strong id="completed">0</strong><span>Completed</span></div>
+</section>
+<section class="layout">
+ <div class="card">
+  <h2 id="formHeading">Add a task</h2>
+  <form id="taskForm">
+   <label for="title">Task title</label><input id="title" maxlength="160" required placeholder="e.g. Finish project report">
+   <label for="description">Description</label><textarea id="description" maxlength="2000" placeholder="Add details (optional)"></textarea>
+   <button class="primary" id="saveButton" type="submit">Add task</button>
+   <button class="muted" id="cancelEdit" type="button" hidden style="width:100%;margin-top:8px">Cancel edit</button>
+  </form>
+  <div id="message" role="status"></div>
+ </div>
+ <div class="card">
+  <div class="topline"><h2>My tasks</h2><button class="muted" id="refreshButton" type="button">Refresh</button></div>
+  <div id="taskList"><div class="empty">Loading tasks…</div></div>
+ </div>
+</section>
+</main>
+<footer>Smart Task Manager · FastAPI + SQLite</footer>
+<script>
+const API = "";
+let editingId = null;
+const $ = id => document.getElementById(id);
+function message(text, error=false){$("message").textContent=text;$("message").style.color=error?"#b42318":"#2457a6";}
+async function request(path, options={}){
+ const response=await fetch(API+path,{...options,headers:{"Content-Type":"application/json",...(options.headers||{})}});
+ const data=await response.json().catch(()=>({detail:"Unexpected server response"}));
+ if(!response.ok) throw new Error(data.detail||"Request failed");
+ return data;
+}
+function escapeHtml(value){return String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+async function loadTasks(){
+ try{
+  const data=await request("/api/tasks");
+  $("total").textContent=data.total;$("pending").textContent=data.pending;$("completed").textContent=data.completed;
+  const list=$("taskList");
+  if(!data.tasks.length){list.innerHTML='<div class="empty">No tasks yet. Add your first task.</div>';return;}
+  list.innerHTML=data.tasks.map(t=>`
+   <article class="task ${t.completed?"done":""}">
+    <div class="task-content">
+     <div class="task-title">${escapeHtml(t.title)}</div>
+     ${t.description?`<div class="task-desc">${escapeHtml(t.description)}</div>`:""}
+     <div class="actions">
+      <button class="${t.completed?"muted":"success"}" onclick="toggleTask(${t.id})">${t.completed?"Mark pending":"Complete"}</button>
+      <button class="muted" onclick="editTask(${t.id},${JSON.stringify(t.title).replace(/</g,"\\\\u003c")},${JSON.stringify(t.description).replace(/</g,"\\\\u003c")})">Edit</button>
+      <button class="danger" onclick="removeTask(${t.id})">Delete</button>
+     </div>
+    </div>
+   </article>`).join("");
+ }catch(error){$("taskList").innerHTML='<div class="empty">Could not load tasks. Check that the API server is running.</div>';message(error.message,true);}
+}
+$("taskForm").addEventListener("submit",async event=>{
+ event.preventDefault();
+ const payload={title:$("title").value.trim(),description:$("description").value.trim()};
+ try{
+  if(editingId===null){await request("/api/tasks",{method:"POST",body:JSON.stringify(payload)});message("Task added successfully.");}
+  else{await request(`/api/tasks/${editingId}`,{method:"PUT",body:JSON.stringify(payload)});message("Task updated successfully.");}
+  resetForm();await loadTasks();
+ }catch(error){message(error.message,true);}
+});
+function editTask(id,title,description){
+ editingId=id;$("title").value=title;$("description").value=description;
+ $("formHeading").textContent="Edit task";$("saveButton").textContent="Save changes";$("cancelEdit").hidden=false;
+ window.scrollTo({top:0,behavior:"smooth"});
+}
+async function toggleTask(id){try{await request(`/api/tasks/${id}/complete`,{method:"PATCH"});message("Task status updated.");await loadTasks();}catch(e){message(e.message,true);}}
+async function removeTask(id){if(!confirm("Delete this task permanently?"))return;try{await request(`/api/tasks/${id}`,{method:"DELETE"});message("Task deleted.");if(editingId===id)resetForm();await loadTasks();}catch(e){message(e.message,true);}}
+function resetForm(){editingId=null;$("taskForm").reset();$("formHeading").textContent="Add a task";$("saveButton").textContent="Add task";$("cancelEdit").hidden=true;}
+$("cancelEdit").addEventListener("click",resetForm);
+$("refreshButton").addEventListener("click",loadTasks);
+loadTasks();
+</script>
+</body>
+</html>

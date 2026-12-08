@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.py[cod]
+.env
+generated_projects/*.zip
+*.db
+*.sqlite3
+/generated_projects/
+*.db
+*.sqlite
+*.sqlite3
