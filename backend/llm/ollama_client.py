@@ -4,6 +4,8 @@ import requests
 
 MODEL_NAME = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 
+def ollama_models():
+    return [MODEL_NAME]
 
 def chat_with_ollama(prompt, system=None, num_predict=1200):
     api_key = os.getenv("GEMINI_API_KEY", "").strip()
